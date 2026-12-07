@@ -1,0 +1,3 @@
+{"model": "pacman-q1-mlx", "data": "data/q1/val", "target": "label", "n": 1000, "acc": 0.592, "acc_decisive": 0.592, "n_decisive": 1000, "ce": 0.9083, "latency_p50_ms": 611, "latency_p90_ms": 896}
+{"model": "pacman-v1-mlx", "data": "data/q1/val", "target": "label", "n": 1000, "acc": 0.585, "acc_decisive": 0.585, "n_decisive": 1000, "ce": 0.9743, "latency_p50_ms": 586, "latency_p90_ms": 804}
+{"model": "pacman-0.8b-qwen", "data": "data/q1/val", "target": "label", "n": 1000, "acc": 0.594, "acc_decisive": 0.594, "n_decisive": 1000, "ce": 0.8991, "latency_p50_ms": 541, "latency_p90_ms": 602}
