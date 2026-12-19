@@ -74,8 +74,16 @@ def main():
     ap.add_argument("--overfit", type=int, default=0, help="sanity check: train and evaluate on only the first N train rows")
     ap.add_argument("--seed", type=int, default=3407)
     ap.add_argument("--data-seed", type=int, default=0, help="seed for the training data order")
+    ap.add_argument("--save-every", type=int, default=0, help="also save the adapter every N steps to checkpoint-N (0: final only)")
+    ap.add_argument("--deterministic", action="store_true", help="ask PyTorch for deterministic algorithms (warn where none exist)")
     args = ap.parse_args()
     assert args.batch % args.micro_batch == 0, "batch must be a multiple of micro-batch"
+
+    if args.deterministic:
+        # cuBLAS reads this when it creates its handle, so it must be set before the model touches the GPU.
+        os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+        torch.use_deterministic_algorithms(True, warn_only=True)
+        torch.backends.cudnn.benchmark = False
 
     os.makedirs(args.out, exist_ok=True)
     device = pick_device()
@@ -105,7 +113,8 @@ def main():
             params.append(p)
             trainable += p.numel()
     print(f"trainable parameters: {trainable:,}")
-    print(f"device {device} | train rows {len(train_rows)} | val rows {len(val_rows)} | steps {steps} | warmup {warmup}", flush=True)
+    print(f"device {device} | train rows {len(train_rows)} | val rows {len(val_rows)} | steps {steps} | warmup {warmup} "
+          f"| deterministic {args.deterministic}", flush=True)
 
     optimizer = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.0)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: lr_multiplier(s, steps, warmup))
@@ -150,6 +159,10 @@ def main():
               f"lr {scheduler.get_last_lr()[0]:.2e} {time.time() - started:.0f}s", flush=True)
         if step % args.eval_every == 0 or step == last_step:
             run_eval(step)
+        if args.save_every and step % args.save_every == 0 and step != last_step:
+            checkpoint_dir = os.path.join(args.out, f"checkpoint-{step}")
+            model.save_pretrained(checkpoint_dir)
+            print("saved checkpoint ->", checkpoint_dir, flush=True)
 
     adapter_dir = os.path.join(args.out, "adapter")
     model.save_pretrained(adapter_dir)
