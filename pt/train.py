@@ -66,6 +66,7 @@ def main():
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--micro-batch", type=int, default=32)
     ap.add_argument("--lr", type=float, default=1e-4)
+    ap.add_argument("--warmup-frac", type=float, default=0.03, help="fraction of steps used for linear warmup")
     ap.add_argument("--rank", type=int, default=16)
     ap.add_argument("--alpha", type=int, default=32)
     ap.add_argument("--eval-every", type=int, default=200)
@@ -97,7 +98,7 @@ def main():
         train_rows = train_rows[:args.overfit]
         val_rows = train_rows
     steps = math.ceil(len(train_rows) * args.epochs / args.batch)
-    warmup = max(1, int(0.03 * steps))
+    warmup = max(1, int(args.warmup_frac * steps))
 
     model = load_model(args.base, device)
     targets = find_targets(model)
@@ -114,7 +115,7 @@ def main():
             trainable += p.numel()
     print(f"trainable parameters: {trainable:,}")
     print(f"device {device} | train rows {len(train_rows)} | val rows {len(val_rows)} | steps {steps} | warmup {warmup} "
-          f"| deterministic {args.deterministic}", flush=True)
+          f"| lr {args.lr} | deterministic {args.deterministic}", flush=True)
 
     optimizer = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.0)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: lr_multiplier(s, steps, warmup))
