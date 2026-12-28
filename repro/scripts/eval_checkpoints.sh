@@ -1,24 +1,26 @@
 #!/bin/bash
-# Evaluate every Stage 2 baseline checkpoint on JevBench and geneval policy, on the Mac.
+# Evaluate every checkpoint of one Stage 2 condition on JevBench and geneval policy, on the Mac.
 # For each checkpoint: merge the LoRA, convert to a Q8_0 GGUF, import into Ollama, evaluate,
 # then delete the Ollama model and the GGUF so disk use stays flat.
-# Results: runs/jevbench_<model>.jsonl and runs/geneval_policy_<model>.jsonl.
+# Reads runs/<prefix>_s<seed>/{checkpoint-<step>,adapter}; writes runs/jevbench_<model>.jsonl and
+# runs/geneval_policy_<model>.jsonl with model = pacman-<prefix>-s<seed>-<step>.
 # Checkpoints with both result files are skipped, so the script can be restarted.
 # Usage (repo root, venv active, Ollama running):
-#   caffeinate -dimsu bash repro/scripts/eval_checkpoints.sh 2>&1 | tee runs/eval_checkpoints.log
+#   caffeinate -dimsu bash repro/scripts/eval_checkpoints.sh PREFIX 2>&1 | tee runs/eval_PREFIX.log
 set -e
 set -o pipefail
+prefix=${1:-base}
 LLAMA=${LLAMA:-$HOME/code/llama.cpp}
 mkdir -p tmp
 
 for s in 1 2 3 4 5; do
   for step in 200 400 600 800 988; do
     if [ $step = 988 ]; then
-      dir=runs/base_s$s/adapter
+      dir=runs/${prefix}_s$s/adapter
     else
-      dir=runs/base_s$s/checkpoint-$step
+      dir=runs/${prefix}_s$s/checkpoint-$step
     fi
-    model=pacman-base-s$s-$step
+    model=pacman-$prefix-s$s-$step
     jev=runs/jevbench_$model.jsonl
     pol=runs/geneval_policy_$model.jsonl
     if [ -f $jev ] && [ -f $pol ]; then

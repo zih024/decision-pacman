@@ -1,10 +1,11 @@
-"""Summarize the Stage 2 baseline: task accuracy and general ability at every checkpoint of every seed.
+"""Summarize one Stage 2 condition: task accuracy and general ability at every checkpoint of every seed.
 
 Step 0 is the untrained base model (shared by all seeds). For each (seed, step) it prints the val
 accuracy from the training log, JevBench accuracy (all items and the original tier), JevBench
 p_correct, and geneval policy accuracy, yes rate, pair rank and margin. Then mean and sd across seeds.
 
-Usage: python3 repro/scripts/summarize_baseline.py [--seeds 1 2 3 4 5] [--csv out.csv]
+Reads runs/<prefix>_s<seed>/log.jsonl and the results of models pacman-<prefix>-s<seed>-<step>.
+Usage: python3 repro/scripts/summarize_baseline.py [--prefix base] [--seeds 1 2 3 4 5] [--csv out.csv]
 """
 import argparse
 import collections
@@ -66,9 +67,9 @@ def policy_metrics(path):
             "pair_rank": ranked / len(groups), "margin": margin / len(groups)}
 
 
-def val_acc(seed):
+def val_acc(prefix, seed):
     accs = {}
-    for row in read_jsonl(f"runs/base_s{seed}/log.jsonl"):
+    for row in read_jsonl(f"runs/{prefix}_s{seed}/log.jsonl"):
         accs[row["step"]] = row["acc"]
     return accs
 
@@ -85,6 +86,7 @@ def mean_sd(values):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--prefix", default="base", help="condition name: runs/<prefix>_s<seed>")
     ap.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3, 4, 5])
     ap.add_argument("--csv", help="also write one row per (seed, step)")
     a = ap.parse_args()
@@ -95,17 +97,18 @@ def main():
 
     rows = []
     for seed in a.seeds:
-        accs = val_acc(seed)
+        accs = val_acc(a.prefix, seed)
         for step in STEPS:
             row = {"seed": seed, "step": step, "val": accs[step]}
             if step == 0:
                 row.update(base)
             else:
-                model = f"pacman-base-s{seed}-{step}"
+                model = f"pacman-{a.prefix}-s{seed}-{step}"
                 row.update(jevbench_metrics(f"runs/jevbench_{model}.jsonl"))
                 row.update(policy_metrics(f"runs/geneval_policy_{model}.jsonl"))
             rows.append(row)
 
+    print(f"condition: {a.prefix}")
     header = f"{'seed':>4s} {'step':>4s}"
     for c in COLUMNS:
         header += f" {c:>9s}"
