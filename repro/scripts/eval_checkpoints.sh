@@ -1,20 +1,23 @@
 #!/bin/bash
-# Evaluate every checkpoint of one Stage 2 condition on JevBench and geneval policy, on the Mac.
+# Evaluate checkpoints of one Stage 2 condition on JevBench and geneval policy, on the Mac.
 # For each checkpoint: merge the LoRA, convert to a Q8_0 GGUF, import into Ollama, evaluate,
 # then delete the Ollama model and the GGUF so disk use stays flat.
 # Reads runs/<prefix>_s<seed>/{checkpoint-<step>,adapter}; writes runs/jevbench_<model>.jsonl and
 # runs/geneval_policy_<model>.jsonl with model = pacman-<prefix>-s<seed>-<step>.
+# SEEDS (default "1 2 3 4 5") and STEPS (default "200 400 600 800 988") choose what to evaluate.
 # Checkpoints with both result files are skipped, so the script can be restarted.
 # Usage (repo root, venv active, Ollama running):
-#   caffeinate -dimsu bash repro/scripts/eval_checkpoints.sh PREFIX 2>&1 | tee runs/eval_PREFIX.log
+#   SEEDS="6 7 8 9 10" STEPS=988 caffeinate -dimsu bash repro/scripts/eval_checkpoints.sh PREFIX
 set -e
 set -o pipefail
 prefix=${1:-base}
+SEEDS=${SEEDS:-1 2 3 4 5}
+STEPS=${STEPS:-200 400 600 800 988}
 LLAMA=${LLAMA:-$HOME/code/llama.cpp}
 mkdir -p tmp
 
-for s in 1 2 3 4 5; do
-  for step in 200 400 600 800 988; do
+for s in $SEEDS; do
+  for step in $STEPS; do
     if [ $step = 988 ]; then
       dir=runs/${prefix}_s$s/adapter
     else
