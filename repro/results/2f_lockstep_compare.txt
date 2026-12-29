@@ -1,0 +1,26 @@
+== base
+  pacman-base-s1-988       pellets  367.4  cleared level 1 13/20
+  pacman-base-s2-988       pellets  314.9  cleared level 1 9/20
+  pacman-base-s3-988       pellets  366.9  cleared level 1 12/20
+  pacman-base-s4-988       pellets  274.4  cleared level 1 8/20
+  pacman-base-s5-988       pellets  418.6  cleared level 1 17/20
+  pacman-base-s6-988       pellets  334.2  cleared level 1 10/20
+  pacman-base-s7-988       pellets  305.1  cleared level 1 7/20
+  pacman-base-s8-988       pellets  289.9  cleared level 1 7/20
+  pacman-base-s9-988       pellets  179.3  cleared level 1 0/20
+  pacman-base-s10-988      pellets  327.9  cleared level 1 9/20
+  mean pellets 317.9  game sd 127.0  model sd 64.5  cleared level 1 92/200  ghosts eaten 6.15
+== lr3e5
+  pacman-lr3e5-s1-988      pellets  285.1  cleared level 1 6/20
+  pacman-lr3e5-s2-988      pellets  311.1  cleared level 1 9/20
+  pacman-lr3e5-s3-988      pellets  314.1  cleared level 1 9/20
+  pacman-lr3e5-s4-988      pellets  324.6  cleared level 1 9/20
+  pacman-lr3e5-s5-988      pellets  299.2  cleared level 1 6/20
+  pacman-lr3e5-s6-988      pellets  300.9  cleared level 1 8/20
+  pacman-lr3e5-s7-988      pellets  323.4  cleared level 1 11/20
+  pacman-lr3e5-s8-988      pellets  309.6  cleared level 1 9/20
+  pacman-lr3e5-s9-988      pellets  299.9  cleared level 1 8/20
+  pacman-lr3e5-s10-988     pellets  263.1  cleared level 1 5/20
+  mean pellets 303.1  game sd 111.8  model sd 18.4  cleared level 1 80/200  ghosts eaten 5.11
+
+lr3e5 - base: -14.8 pellets, 95% CI [-65.7, +35.9] (10 models x 20 games per condition)
