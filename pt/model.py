@@ -49,3 +49,21 @@ def option_logits(model, input_ids, attention_mask, letter_ids):
     w = weight[letter_ids]                                  # [batch, k, hidden]
     logits = torch.einsum("bh,bkh->bk", h.float(), w.float())
     return logits, out.logits[:, -1, :]
+
+
+def answer_hidden(model, input_ids, attention_mask):
+    """Final hidden state at each row's answer position, in float32 [batch, hidden].
+
+    Multiplying it by the float32 output embedding gives the full answer-position logits; picking the
+    option letters' columns gives exactly what option_logits computes.
+    """
+    out = model(
+        input_ids=input_ids,
+        attention_mask=attention_mask,
+        output_hidden_states=True,
+        logits_to_keep=1,
+    )
+    hidden = out.hidden_states[-1]
+    last = answer_positions(attention_mask)
+    row_index = torch.arange(hidden.shape[0], device=hidden.device)
+    return hidden[row_index, last].float()

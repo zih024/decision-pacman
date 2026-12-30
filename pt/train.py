@@ -15,7 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from batch import make_batch, masked_log_softmax, soft_cross_entropy
 from data import letter_token_ids, load_rows
 from evaluate import evaluate
-from model import load_model, option_logits, pick_device
+from kl import merged_letter_kl
+from model import answer_hidden, load_model, option_logits, pick_device
 
 TARGET_SUFFIXES = [
     "q_proj", "k_proj", "v_proj", "o_proj",
@@ -69,6 +70,8 @@ def main():
     ap.add_argument("--warmup-frac", type=float, default=0.03, help="fraction of steps used for linear warmup")
     ap.add_argument("--rank", type=int, default=16)
     ap.add_argument("--alpha", type=int, default=32)
+    ap.add_argument("--kl-beta", type=float, default=0.0,
+                    help="weight of the merged-letter KL to the base model at the answer position (0: off)")
     ap.add_argument("--eval-every", type=int, default=200)
     ap.add_argument("--eval-rows", type=int, default=2000)
     ap.add_argument("--max-steps", type=int, default=0, help="stop early but keep the full schedule")
@@ -107,6 +110,11 @@ def main():
     config = LoraConfig(r=args.rank, lora_alpha=args.alpha, lora_dropout=0.0, bias="none", target_modules=targets)
     model = get_peft_model(model, config)
 
+    lm_weight = None
+    if args.kl_beta > 0:
+        # The output embedding is frozen; one float32 copy serves every step (about 1 GB).
+        lm_weight = model.get_output_embeddings().weight.detach().float()
+
     params = []
     trainable = 0
     for p in model.parameters():
@@ -115,7 +123,7 @@ def main():
             trainable += p.numel()
     print(f"trainable parameters: {trainable:,}")
     print(f"device {device} | train rows {len(train_rows)} | val rows {len(val_rows)} | steps {steps} | warmup {warmup} "
-          f"| lr {args.lr} | deterministic {args.deterministic}", flush=True)
+          f"| lr {args.lr} | kl_beta {args.kl_beta} | deterministic {args.deterministic}", flush=True)
 
     optimizer = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.0)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: lr_multiplier(s, steps, warmup))
@@ -140,24 +148,44 @@ def main():
     for step in range(1, last_step + 1):
         indices = next(stream)
         total_loss = 0.0
+        total_kl = 0.0
         for start in range(0, args.batch, args.micro_batch):
             chunk = []
             for i in indices[start:start + args.micro_batch]:
                 chunk.append(train_rows[i])
             b = make_batch(tok, chunk, letters, device)
-            logits, _ = option_logits(model, b["input_ids"], b["attention_mask"], b["letter_ids"])
+            if args.kl_beta > 0:
+                h = answer_hidden(model, b["input_ids"], b["attention_mask"])
+                full = h @ lm_weight.T                                   # [micro-batch, vocab]
+                logits = full.gather(1, b["letter_ids"])                 # same values as option_logits
+                with torch.no_grad():
+                    with model.disable_adapter():
+                        h_ref = answer_hidden(model, b["input_ids"], b["attention_mask"])
+                    ref_full = h_ref @ lm_weight.T
+                kl = merged_letter_kl(full, ref_full, b["letter_ids"])
+            else:
+                logits, _ = option_logits(model, b["input_ids"], b["attention_mask"], b["letter_ids"])
+                kl = None
             logp = masked_log_softmax(logits, b["valid"])
             # Divide by the full batch size so accumulated micro-batches equal one batch of `batch` rows.
-            loss = soft_cross_entropy(logp, b["target"], b["valid"]).sum() / args.batch
+            ce_sum = soft_cross_entropy(logp, b["target"], b["valid"]).sum()
+            if kl is None:
+                loss = ce_sum / args.batch
+            else:
+                loss = (ce_sum + args.kl_beta * kl.sum()) / args.batch
+                total_kl += kl.sum().item() / args.batch
             loss.backward()
-            total_loss += loss.item()
+            total_loss += ce_sum.item() / args.batch
 
         grad_norm = torch.nn.utils.clip_grad_norm_(params, 1.0)
         optimizer.step()
         scheduler.step()
         optimizer.zero_grad()
-        print(f"step {step}/{steps} loss {total_loss:.4f} grad_norm {grad_norm:.3f} "
-              f"lr {scheduler.get_last_lr()[0]:.2e} {time.time() - started:.0f}s", flush=True)
+        line = f"step {step}/{steps} loss {total_loss:.4f}"
+        if args.kl_beta > 0:
+            line += f" kl {total_kl:.5f}"
+        line += f" grad_norm {grad_norm:.3f} lr {scheduler.get_last_lr()[0]:.2e} {time.time() - started:.0f}s"
+        print(line, flush=True)
         if step % args.eval_every == 0 or step == last_step:
             run_eval(step)
         if args.save_every and step % args.save_every == 0 and step != last_step:
