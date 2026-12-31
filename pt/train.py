@@ -17,6 +17,7 @@ from data import letter_token_ids, load_rows
 from evaluate import evaluate
 from kl import merged_letter_kl
 from model import answer_hidden, load_model, option_logits, pick_device
+from replay import load_replay, make_replay_batch, replay_kl
 
 TARGET_SUFFIXES = [
     "q_proj", "k_proj", "v_proj", "o_proj",
@@ -72,6 +73,12 @@ def main():
     ap.add_argument("--alpha", type=int, default=32)
     ap.add_argument("--kl-beta", type=float, default=0.0,
                     help="weight of the merged-letter KL to the base model at the answer position (0: off)")
+    ap.add_argument("--replay", default="", help="replay conversations (jsonl) for self-distillation; empty: off")
+    ap.add_argument("--replay-rows", type=int, default=8, help="replay rows per step")
+    ap.add_argument("--replay-lambda", type=float, default=1.0,
+                    help="weight of the replay KL; 0 logs the KL without training on it")
+    ap.add_argument("--replay-max-len", type=int, default=256, help="replay rows are truncated to this many tokens")
+    ap.add_argument("--replay-micro", type=int, default=1, help="replay rows per forward pass")
     ap.add_argument("--eval-every", type=int, default=200)
     ap.add_argument("--eval-rows", type=int, default=2000)
     ap.add_argument("--max-steps", type=int, default=0, help="stop early but keep the full schedule")
@@ -82,6 +89,8 @@ def main():
     ap.add_argument("--deterministic", action="store_true", help="ask PyTorch for deterministic algorithms (warn where none exist)")
     args = ap.parse_args()
     assert args.batch % args.micro_batch == 0, "batch must be a multiple of micro-batch"
+    if args.replay:
+        assert args.replay_rows % args.replay_micro == 0, "replay-rows must be a multiple of replay-micro"
 
     if args.deterministic:
         # cuBLAS reads this when it creates its handle, so it must be set before the model touches the GPU.
@@ -103,6 +112,10 @@ def main():
     steps = math.ceil(len(train_rows) * args.epochs / args.batch)
     warmup = max(1, int(args.warmup_frac * steps))
 
+    replay_rows = []
+    if args.replay:
+        replay_rows = load_replay(args.replay)
+
     model = load_model(args.base, device)
     targets = find_targets(model)
     print("LoRA targets:", targets)
@@ -111,7 +124,7 @@ def main():
     model = get_peft_model(model, config)
 
     lm_weight = None
-    if args.kl_beta > 0:
+    if args.kl_beta > 0 or args.replay:
         # The output embedding is frozen; one float32 copy serves every step (about 1 GB).
         lm_weight = model.get_output_embeddings().weight.detach().float()
 
@@ -123,7 +136,8 @@ def main():
             trainable += p.numel()
     print(f"trainable parameters: {trainable:,}")
     print(f"device {device} | train rows {len(train_rows)} | val rows {len(val_rows)} | steps {steps} | warmup {warmup} "
-          f"| lr {args.lr} | kl_beta {args.kl_beta} | deterministic {args.deterministic}", flush=True)
+          f"| lr {args.lr} | kl_beta {args.kl_beta} | replay rows {len(replay_rows)} x {args.replay_rows}/step "
+          f"lambda {args.replay_lambda} | deterministic {args.deterministic}", flush=True)
 
     optimizer = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.0)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: lr_multiplier(s, steps, warmup))
@@ -140,6 +154,9 @@ def main():
     run_eval(0)
     model.train()
     stream = batch_indices(len(train_rows), args.batch, args.data_seed)
+    replay_stream = None
+    if args.replay:
+        replay_stream = batch_indices(len(replay_rows), args.replay_rows, args.data_seed + 1000)
     last_step = steps
     if args.max_steps:
         last_step = min(steps, args.max_steps)
@@ -177,6 +194,23 @@ def main():
             loss.backward()
             total_loss += ce_sum.item() / args.batch
 
+        total_replay_kl = 0.0
+        if args.replay:
+            replay_indices = next(replay_stream)
+            for start in range(0, args.replay_rows, args.replay_micro):
+                chunk = []
+                for i in replay_indices[start:start + args.replay_micro]:
+                    chunk.append(replay_rows[i])
+                ids, mask = make_replay_batch(tok, chunk, device, args.replay_max_len)
+                if args.replay_lambda > 0:
+                    per_row = replay_kl(model, lm_weight, ids, mask)
+                    # Mean over the step's replay rows, weighted by lambda.
+                    (args.replay_lambda * per_row.sum() / args.replay_rows).backward()
+                else:
+                    with torch.no_grad():
+                        per_row = replay_kl(model, lm_weight, ids, mask)
+                total_replay_kl += per_row.sum().item() / args.replay_rows
+
         grad_norm = torch.nn.utils.clip_grad_norm_(params, 1.0)
         optimizer.step()
         scheduler.step()
@@ -184,6 +218,8 @@ def main():
         line = f"step {step}/{steps} loss {total_loss:.4f}"
         if args.kl_beta > 0:
             line += f" kl {total_kl:.5f}"
+        if args.replay:
+            line += f" rkl {total_replay_kl:.5f}"
         line += f" grad_norm {grad_norm:.3f} lr {scheduler.get_last_lr()[0]:.2e} {time.time() - started:.0f}s"
         print(line, flush=True)
         if step % args.eval_every == 0 or step == last_step:
