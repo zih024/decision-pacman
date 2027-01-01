@@ -4,8 +4,8 @@
 #   bash repro/scripts/stage2_replay.sh pilot
 #       200 steps of seed 1 twice: lambda 0 (measure the replay KL without training on it) and lambda 1.
 #   bash repro/scripts/stage2_replay.sh full L1 L2
-#       seeds 1-5 for each of two lambdas, adapter every 200 steps; runs are named rpl<lambda>, with the
-#       decimal point written as p (lambda 0.3 -> rpl0p3).
+#       seeds 1-5 for each of two lambdas, adapter every 200 steps, 4 replay rows per forward pass;
+#       runs are named rpl<lambda>, with the decimal point written as p (lambda 0.3 -> rpl0p3).
 # Finished runs (adapter saved) are skipped, so the script can be restarted.
 set -e
 set -o pipefail
@@ -29,7 +29,7 @@ if [ "$1" = pilot ]; then
 elif [ "$1" = full ]; then
   for s in 1 2 3 4 5; do
     for l in $2 $3; do
-      run runs/rpl${l/./p}_s$s --seed $s --data-seed $s --replay-lambda $l --save-every 200
+      run runs/rpl${l/./p}_s$s --seed $s --data-seed $s --replay-lambda $l --replay-micro 4 --save-every 200
     done
   done
 else
