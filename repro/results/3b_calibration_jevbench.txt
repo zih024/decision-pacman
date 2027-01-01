@@ -1,0 +1,12 @@
+Check: largest |new P(expected) - old p_correct| per condition (should be about 0)
+  base model   0.00e+00
+  baseline     0.00e+00
+  lr3e5        0.00e+00
+  rpl10        0.00e+00
+
+JevBench, all items: raw and after held-out temperature scaling (ts_)
+condition     n             acc             nll          ts_nll           brier        ts_brier             ece          ts_ece            temp
+base model    1   0.660 (0.000)   0.799 (0.000)   0.786 (0.000)   0.473 (0.000)   0.467 (0.000)   0.118 (0.000)   0.160 (0.000)   1.394 (0.000)
+baseline     10   0.531 (0.086)   1.097 (0.057)   0.989 (0.116)   0.618 (0.030)   0.559 (0.062)   0.163 (0.062)   0.096 (0.022)   1.337 (3.341)
+lr3e5        10   0.647 (0.018)   0.887 (0.028)   0.798 (0.027)   0.503 (0.015)   0.466 (0.015)   0.149 (0.021)   0.120 (0.022)   0.444 (0.059)
+rpl10         5   0.649 (0.012)   0.800 (0.028)   0.757 (0.019)   0.459 (0.017)   0.447 (0.013)   0.111 (0.020)   0.115 (0.017)   0.574 (0.042)
