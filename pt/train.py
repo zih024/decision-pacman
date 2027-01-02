@@ -18,6 +18,7 @@ from evaluate import evaluate
 from kl import merged_letter_kl
 from model import answer_hidden, load_model, option_logits, pick_device
 from replay import load_replay, make_replay_batch, replay_kl
+from targets import mean_entropy, mean_top, transform_rows
 
 TARGET_SUFFIXES = [
     "q_proj", "k_proj", "v_proj", "o_proj",
@@ -71,6 +72,10 @@ def main():
     ap.add_argument("--warmup-frac", type=float, default=0.03, help="fraction of steps used for linear warmup")
     ap.add_argument("--rank", type=int, default=16)
     ap.add_argument("--alpha", type=int, default=32)
+    ap.add_argument("--target-mode", default="soft", choices=["soft", "sharp", "hard"],
+                    help="training targets: soft (as in the data), sharp (p ** (1 / tau)), hard (one-hot + smoothing)")
+    ap.add_argument("--target-tau", type=float, default=0.5, help="sharpening exponent 1 / tau for --target-mode sharp")
+    ap.add_argument("--label-smoothing", type=float, default=0.1, help="uniform mass mixed in for --target-mode hard")
     ap.add_argument("--kl-beta", type=float, default=0.0,
                     help="weight of the merged-letter KL to the base model at the answer position (0: off)")
     ap.add_argument("--replay", default="", help="replay conversations (jsonl) for self-distillation; empty: off")
@@ -109,6 +114,13 @@ def main():
     if args.overfit:
         train_rows = train_rows[:args.overfit]
         val_rows = train_rows
+    if args.target_mode != "soft":
+        before_entropy = mean_entropy(train_rows)
+        before_top = mean_top(train_rows)
+        # Validation keeps the original targets, so val ce and acc stay comparable across target modes.
+        train_rows = transform_rows(train_rows, args.target_mode, args.target_tau, args.label_smoothing)
+        print(f"targets: {args.target_mode} | mean entropy {before_entropy:.3f} -> {mean_entropy(train_rows):.3f} nats "
+              f"| mean top probability {before_top:.3f} -> {mean_top(train_rows):.3f}", flush=True)
     steps = math.ceil(len(train_rows) * args.epochs / args.batch)
     warmup = max(1, int(args.warmup_frac * steps))
 
@@ -136,8 +148,9 @@ def main():
             trainable += p.numel()
     print(f"trainable parameters: {trainable:,}")
     print(f"device {device} | train rows {len(train_rows)} | val rows {len(val_rows)} | steps {steps} | warmup {warmup} "
-          f"| lr {args.lr} | kl_beta {args.kl_beta} | replay rows {len(replay_rows)} x {args.replay_rows}/step "
-          f"lambda {args.replay_lambda} | deterministic {args.deterministic}", flush=True)
+          f"| lr {args.lr} | targets {args.target_mode} | kl_beta {args.kl_beta} "
+          f"| replay rows {len(replay_rows)} x {args.replay_rows}/step lambda {args.replay_lambda} "
+          f"| deterministic {args.deterministic}", flush=True)
 
     optimizer = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.0)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: lr_multiplier(s, steps, warmup))
